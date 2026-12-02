@@ -1,7 +1,7 @@
 import React from 'react';
 import { navigate } from '../router.jsx';
 
-// Pantalla 01 del prototipo
+// Pantalla 01 del prototipo + Modo invitado y reporte anónimo
 export default function Welcome() {
   return (
     <div className="auth-wrap">
@@ -14,6 +14,8 @@ export default function Welcome() {
         </div>
         <button className="btn block" onClick={() => navigate('/registro')}>Comenzar</button>
         <button className="btn ghost block" onClick={() => navigate('/login')}>Ya tengo una cuenta</button>
+        <hr style={{ width: '100%', border: 0, borderTop: '1px solid var(--border, #e2e8f0)', margin: '4px 0' }} />
+        <button className="btn ghost block" onClick={() => navigate('/invitado')}>Explorar como invitado / Reporte anónimo</button>
       </div>
     </div>
   );

@@ -14,14 +14,16 @@ import { badRequest, forbidden, notFound } from '../http/errors.js';
 import { parsePeriod } from '../lib/dates.js';
 import { isUuid } from '../lib/tokens.js';
 
-export const seesAllReports = (actor) => can(actor.permissions, 'operaciones', 'read');
-export const canAssign = (actor) => can(actor.permissions, 'asignaciones', 'update');
+const DRAFT_CODE_RE = /^#?BORR-[A-Z0-9]{4,}$/i;
+
+export const seesAllReports = (actor) => Boolean(actor) && can(actor.permissions, 'operaciones', 'read');
+export const canAssign = (actor) => Boolean(actor) && can(actor.permissions, 'asignaciones', 'update');
 
 export function createOpsContext({ repos, clock = () => new Date() }) {
   async function findReport(idOrCode) {
     const v = String(idOrCode ?? '').trim();
     if (isUuid(v)) return repos.reports.findById(v);
-    if (REPORT_CODE_RE.test(v)) return repos.reports.findByCode(v.replace(/^#/, ''));
+    if (REPORT_CODE_RE.test(v) || DRAFT_CODE_RE.test(v)) return repos.reports.findByCode(v.replace(/^#/, ''));
     return null;
   }
 
@@ -53,13 +55,14 @@ export function createOpsContext({ repos, clock = () => new Date() }) {
     return new Map((await repos.reportTypes.list()).map((t) => [t.code, t]));
   }
 
-  /** Reporte para la API. `staff=false` oculta quién lo atiende internamente (vista ciudadana). */
+  /** Reporte para la API. `staff=false` oculta quién lo atiende internamente (vista ciudadana/invitado). */
   async function serializeReports(reports, { staff = true } = {}) {
     const now = clock();
     const types = await typeMap();
     const names = await userNames(reports.flatMap((r) => [r.createdBy, r.assigneeId]));
     return reports.map((r) => {
       const type = types.get(r.typeCode);
+      const isAnon = Boolean(r.isAnonymous || !r.createdBy);
       return {
         id: r.id,
         code: r.code,
@@ -70,13 +73,17 @@ export function createOpsContext({ repos, clock = () => new Date() }) {
         location: r.location,
         status: r.status,
         statusLabel: statusLabel(r.status),
-        createdBy: { id: r.createdBy, name: names.get(r.createdBy) ?? null },
+        isAnonymous: isAnon,
+        contactNote: staff ? (r.contactNote ?? null) : null,
+        createdBy: isAnon
+          ? { id: null, name: 'Anónimo' }
+          : { id: r.createdBy, name: names.get(r.createdBy) ?? null },
         assignee: staff && r.assigneeId ? { id: r.assigneeId, name: names.get(r.assigneeId) } : null,
         hasAssignee: Boolean(r.assigneeId),
         assignedAt: staff ? (r.assignedAt ?? null) : null,
         dueAt: r.dueAt,
-        overdue: isOverdue(r, now),
-        dueSoon: isDueSoon(r, now, type?.warnBeforeHours ?? 0),
+        overdue: r.status !== 'borrador' && isOverdue(r, now),
+        dueSoon: r.status !== 'borrador' && isDueSoon(r, now, type?.warnBeforeHours ?? 0),
         resolvedAt: r.resolvedAt ?? null,
         closedAt: r.closedAt ?? null,
         createdAt: r.createdAt,
@@ -135,8 +142,15 @@ export function createOpsContext({ repos, clock = () => new Date() }) {
     }
     if (query.q) f.q = String(query.q).trim().replace(/^#/, '').slice(0, 100);
     if (['1', 'true'].includes(String(query.overdue))) f.overdueAt = clock();
+
     // Sin permiso de operaciones, el alcance es "mis reportes" pase lo que pase.
-    if (!seesAllReports(actor) || ['1', 'true'].includes(String(query.mine))) f.createdBy = actor.user.id;
+    const isMineOnly = !seesAllReports(actor) || ['1', 'true'].includes(String(query.mine));
+    if (isMineOnly) f.createdBy = actor.user.id;
+
+    // Los borradores no aparecen en el listado general ni en los indicadores salvo que se filtren explícitamente o el ciudadano vea los suyos.
+    if (!f.statuses && !isMineOnly) {
+      f.excludeDrafts = true;
+    }
     return f;
   }
 

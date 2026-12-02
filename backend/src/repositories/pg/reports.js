@@ -5,20 +5,23 @@ import { insertParts, likeEscape, setParts, whereBuilder } from './where.js';
 const mapReport = (r) =>
   r && {
     id: r.id, code: r.code, typeCode: r.type_code, title: r.title, description: r.description,
-    location: r.location, status: r.status, createdBy: r.created_by, assigneeId: r.assignee_id,
-    assignedAt: r.assigned_at, dueAt: r.due_at, resolvedAt: r.resolved_at, closedAt: r.closed_at,
+    location: r.location, status: r.status, createdBy: r.created_by,
+    isAnonymous: Boolean(r.is_anonymous), contactNote: r.contact_note ?? null,
+    assigneeId: r.assignee_id, assignedAt: r.assigned_at, dueAt: r.due_at,
+    resolvedAt: r.resolved_at, closedAt: r.closed_at,
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
 
 const REPORT_COLUMNS = {
-  status: 'status', assigneeId: 'assignee_id', assignedAt: 'assigned_at', resolvedAt: 'resolved_at',
-  closedAt: 'closed_at', updatedAt: 'updated_at',
+  code: 'code', status: 'status', assigneeId: 'assignee_id', assignedAt: 'assigned_at',
+  resolvedAt: 'resolved_at', closedAt: 'closed_at', updatedAt: 'updated_at',
 };
 
 /** Mismos filtros que el repositorio en memoria (test/helpers/memory-repos.js). */
 function reportWhere(f = {}) {
   const w = whereBuilder();
   if (f.statuses?.length) w.add('status = ANY(?::text[])', f.statuses);
+  if (f.excludeDrafts) w.add("status <> 'borrador'");
   if (f.typeCode) w.add('type_code = ?', f.typeCode);
   if (f.assigneeId) w.add('assignee_id = ?::uuid', f.assigneeId);
   if (f.unassigned) w.add('assignee_id IS NULL');
@@ -26,20 +29,28 @@ function reportWhere(f = {}) {
   if (f.from) w.add('created_at >= ?', f.from);
   if (f.to) w.add('created_at <= ?', f.to);
   if (f.q) w.add('(code ILIKE ? OR title ILIKE ? OR location ILIKE ?)', likeEscape(f.q), likeEscape(f.q), likeEscape(f.q));
-  if (f.overdueAt) w.add('status <> ALL(?::text[]) AND due_at < ?', CLOSED_STATUSES, f.overdueAt);
+  if (f.overdueAt) w.add("status <> ALL(?::text[]) AND status <> 'borrador' AND due_at < ?", CLOSED_STATUSES, f.overdueAt);
   return w;
 }
 
 export function createReportsRepo(pool) {
   const one = async (sql, vals) => mapReport((await pool.query(sql, vals)).rows[0]) ?? null;
   return {
-    async create({ typeCode, title, description, location, status, createdBy, dueAt, createdAt }) {
+    async create({ typeCode, title, description, location, status, createdBy, isAnonymous = false, contactNote = null, dueAt, createdAt }) {
+      const codeExpr = status === 'borrador'
+        ? "'BORR-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6))"
+        : "'CA-' || lpad(nextval('report_code_seq')::text, 4, '0')";
       return one(
-        `INSERT INTO reports (code, type_code, title, description, location, status, created_by, due_at, created_at, updated_at)
-         VALUES ('CA-' || lpad(nextval('report_code_seq')::text, 4, '0'), $1, $2, $3, $4, $5, $6, $7, $8, $8)
+        `INSERT INTO reports (code, type_code, title, description, location, status, created_by, is_anonymous, contact_note, due_at, created_at, updated_at)
+         VALUES (${codeExpr}, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
          RETURNING *`,
-        [typeCode, title, description, location, status, createdBy, dueAt, createdAt],
+        [typeCode, title, description, location, status, createdBy ?? null, isAnonymous, contactNote, dueAt, createdAt],
       );
+    },
+
+    async nextOfficialCode() {
+      const { rows } = await pool.query("SELECT 'CA-' || lpad(nextval('report_code_seq')::text, 4, '0') AS code");
+      return rows[0].code;
     },
 
     findById: (id) => one('SELECT * FROM reports WHERE id = $1', [id]),
@@ -61,7 +72,7 @@ export function createReportsRepo(pool) {
       const w = reportWhere(filters);
       const { rows } = await pool.query(
         `SELECT status, count(*)::int AS n, max(updated_at) AS last,
-                count(*) FILTER (WHERE status <> ALL($${w.vals.length + 1}::text[]) AND due_at < $${w.vals.length + 2})::int AS overdue
+                count(*) FILTER (WHERE status <> ALL($${w.vals.length + 1}::text[]) AND status <> 'borrador' AND due_at < $${w.vals.length + 2})::int AS overdue
            FROM reports WHERE ${w.sql} GROUP BY status`,
         [...w.vals, CLOSED_STATUSES, now],
       );
