@@ -26,8 +26,9 @@ import ReportDetail from './pages/admin/ReportDetail.jsx';
 import Reports from './pages/admin/Reports.jsx';
 import Roles from './pages/admin/Roles.jsx';
 import Users from './pages/admin/Users.jsx';
+import GuestPortal from './pages/GuestPortal.jsx';
 
-const PUBLIC = new Set(['/', '/login', '/registro', '/recuperar', '/restablecer']);
+const PUBLIC = new Set(['/', '/login', '/registro', '/recuperar', '/restablecer', '/invitado']);
 const CITIZEN = new Set(['/inicio', '/perfil', '/reportes', '/reportes/nuevo', '/seguimiento', '/notificaciones']);
 
 /** Primera sección del panel a la que el rol tiene acceso. */
@@ -89,6 +90,7 @@ export default function App() {
     case '/reportes/nuevo': return can('reportes', 'create') ? <NewReport /> : <MyReports />;
     case '/seguimiento': return <Tracking key={query.id} id={query.id} isNew={!!query.nuevo} />;
     case '/notificaciones': return <Notifications />;
+    case '/invitado': return <GuestPortal />;
   }
 
   const page = ADMIN_PAGES[path];

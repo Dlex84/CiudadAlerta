@@ -17,13 +17,14 @@ export const STATUSES = [
   { key: 'en_proceso', label: 'En proceso' },
   { key: 'resuelto', label: 'Resuelto' },
   { key: 'rechazado', label: 'Rechazado' },
+  { key: 'borrador', label: 'Borrador' }
 ];
 export const STATUS_KEYS = STATUSES.map((s) => s.key);
 export const statusLabel = (key) => STATUSES.find((s) => s.key === key)?.label ?? key;
 
 export const INITIAL_STATUS = 'reportado';
 export const CLOSED_STATUSES = ['resuelto', 'rechazado'];
-export const OPEN_STATUSES = STATUS_KEYS.filter((s) => !CLOSED_STATUSES.includes(s));
+export const OPEN_STATUSES = STATUS_KEYS.filter((s) => !CLOSED_STATUSES.includes(s) && s !== 'borrador');
 
 /** HU-2.2: transiciones permitidas. Cualquier otra se rechaza. */
 export const TRANSITIONS = {
@@ -33,6 +34,7 @@ export const TRANSITIONS = {
   en_proceso: ['resuelto', 'en_revision'],
   resuelto: [],
   rechazado: [],
+  borrador: ['reportado', 'validado']
 };
 /** Rechazar o devolver un trabajo a revisión exige un motivo escrito. */
 export const needsReason = (from, to) => to === 'rechazado' || (from === 'en_proceso' && to === 'en_revision');
@@ -48,6 +50,7 @@ export const BUCKETS = {
   completados: { label: 'Completados', statuses: ['resuelto'] },
   rechazados: { label: 'Rechazados', statuses: ['rechazado'] },
   abiertos: { label: 'Abiertos', statuses: OPEN_STATUSES },
+  borradores: { label: 'Borradores', statuses: ['borrador'] }
 };
 
 export const isOverdue = (report, now) =>

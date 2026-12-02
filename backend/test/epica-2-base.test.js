@@ -19,7 +19,9 @@ test('máquina de estados: toda transición apunta a un estado existente y los c
   assert.equal(needsReason('validado', 'en_revision'), false);
   assert.equal(formatReportCode(28), 'CA-0028');
   // Los grupos del panel suman exactamente todos los estados, sin solaparse
-  const grouped = ['pendientes', 'en_proceso', 'completados', 'rechazados'].flatMap((b) => BUCKETS[b].statuses);
+  // Los grupos del panel suman exactamente todos los estados, sin solaparse
+  const grouped = ['pendientes', 'en_proceso', 'completados', 'rechazados', 'borradores'].flatMap((b) => BUCKETS[b].statuses);
+  assert.deepEqual([...grouped].sort(), [...STATUS_KEYS].sort());
   assert.deepEqual([...grouped].sort(), [...STATUS_KEYS].sort());
   assert.deepEqual(BUCKETS.abiertos.statuses, OPEN_STATUSES);
 });
